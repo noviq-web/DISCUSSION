@@ -1,4 +1,5 @@
-<!DOCTYPE html><html lang="fr">
+<!DOCTYPE html>
+<html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -29,6 +30,7 @@ textarea:focus{border-color:var(--me)}
 button{background:var(--me);border:0;color:#fff;width:48px;height:48px;border-radius:50%;font-size:1.2rem;cursor:pointer}
 button:disabled{opacity:.4}
 .empty{margin:auto;color:var(--mut);text-align:center;line-height:1.7}
+.ov[hidden]{display:none!important}
 .ov{position:fixed;inset:0;background:#0e1116ee;display:grid;place-items:center;z-index:5;padding:20px}
 .card{background:var(--panel);border:1px solid #ffffff18;border-radius:22px;padding:30px;max-width:400px;width:100%;text-align:center}
 .card h2{margin-bottom:10px}.card p{color:var(--mut);margin-bottom:18px;line-height:1.5;font-size:.95rem}
@@ -43,8 +45,7 @@ button:disabled{opacity:.4}
     <div class="av" id="av">?</div>
     <div><h1 id="title">Messagerie</h1><small id="st"><i></i><span>connexion…</span></small></div>
   </header>
-  <div id="warn" class="warn" hidden>Il manque l'adresse de la base de données. Ouvre le fichier index.html et remplis la ligne <b>DB_URL</b>.</div>
-  <div id="list"><div class="empty">Aucun message pour l'instant.<br>Écris le premier 👇</div></div>
+    <div id="list"><div class="empty">Aucun message pour l'instant.<br>Écris le premier 👇</div></div>
   <form id="f">
     <textarea id="t" rows="1" placeholder="Écris un message…" autocomplete="off"></textarea>
     <button id="b" aria-label="Envoyer">➤</button>
@@ -62,17 +63,17 @@ button:disabled{opacity:.4}
 
 <script>
 /* ====== RÉGLAGES ====== */
-const DB_URL="";  // colle ici l'adresse Firebase, ex: "https://mon-projet-default-rtdb.firebaseio.com"
-const ROOM=(new URLSearchParams(location.search).get("room")||"general").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,30)||"general";
+const ROOM_DEFAULT="nous-k8x2p9w4"; // nom secret de la discussion (change-le si tu veux)
+const ROOM=(new URLSearchParams(location.search).get("room")||ROOM_DEFAULT).replace(/[^a-zA-Z0-9_-]/g,"").slice(0,40)||ROOM_DEFAULT;
 /* ====================== */
 const $=s=>document.querySelector(s);
 const list=$("#list"),t=$("#t"),st=$("#st");
 let me=localStorage.getItem("chat_name")||"";
-const URL_=(DB_URL||"").replace(/\/$/,"")+"/rooms/"+ROOM+"/messages";
-let shown=new Set(),last=0,ok=false;
+const TOPIC="https://ntfy.sh/zchat-"+ROOM;
+let shown=new Set(),loaded=false;
+function ding(){try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.setValueAtTime(.15,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.4);o.start();o.stop(c.currentTime+.4)}catch(e){}}
 
-if(!DB_URL)$("#warn").hidden=false;
-$("#title").textContent="Discussion · "+ROOM;
+$("#title").textContent="Discussion";
 function setMe(n){me=n;localStorage.setItem("chat_name",n);$("#av").textContent=n[0].toUpperCase();$("#ov").hidden=true;t.focus()}
 if(me)setMe(me);else $("#ov").hidden=false;
 $("#ok").onclick=()=>{const v=$("#n").value.trim();if(v)setMe(v)};
@@ -90,29 +91,33 @@ function add(id,m){
   d.append(b,p,tm);
   const bottom=list.scrollHeight-list.scrollTop-list.clientHeight<120;
   list.appendChild(d);
+  if(loaded&&m.n!==me)ding();
   if(bottom||m.n===me)list.scrollTop=list.scrollHeight;
 }
 async function poll(){
-  if(!DB_URL)return;
   try{
-    const r=await fetch(URL_+'.json?orderBy="ts"&limitToLast=200');
+    const r=await fetch(TOPIC+"/json?poll=1&since=12h");
     if(!r.ok)throw 0;
-    const data=await r.json()||{};
-    Object.entries(data).sort((a,b)=>a[1].ts-b[1].ts).forEach(([id,m])=>{
-      if(m&&typeof m.t==="string"&&typeof m.n==="string")add(id,m)});
-    status(true);
+    const txt=await r.text();
+    txt.split("\n").filter(Boolean).forEach(l=>{
+      let e;try{e=JSON.parse(l)}catch(x){return}
+      if(e.event!=="message")return;
+      let m;try{m=JSON.parse(e.message)}catch(x){return}
+      if(m&&typeof m.t==="string"&&typeof m.n==="string")add(e.id,{n:m.n,t:m.t,ts:e.time*1000});
+    });
+    status(true);loaded=true;
   }catch(e){status(false)}
 }
-$("#f").addEventListener("submit",async e=>{
-  e.preventDefault();
-  const text=t.value.trim();if(!text||!DB_URL||!me)return;
+$("#f").addEventListener("submit",e=>{e.preventDefault();send()});
+async function send(){
+  const text=t.value.trim();if(!text||!me)return;
   t.value="";t.style.height="";
   try{
-    await fetch(URL_+".json",{method:"POST",body:JSON.stringify({n:me,t:text.slice(0,1000),ts:Date.now()})});
+    await fetch(TOPIC,{method:"POST",body:JSON.stringify({n:me,t:text.slice(0,1000)})});
     poll();
-  }catch(e){status(false)}
-});
-t.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("#f").requestSubmit()}});
+  }catch(x){status(false)}
+}
+t.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});
 t.addEventListener("input",()=>{t.style.height="auto";t.style.height=Math.min(t.scrollHeight,120)+"px"});
 poll();setInterval(poll,1500);
 </script>
