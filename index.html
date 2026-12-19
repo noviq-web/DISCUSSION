@@ -1,0 +1,120 @@
+<!DOCTYPE html><html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Messagerie</title>
+<style>
+:root{--bg:#0e1116;--panel:#171b23;--me:#2f6bff;--them:#232936;--txt:#eef1f6;--mut:#8b93a5;--ok:#31d07a}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,sans-serif;display:flex;justify-content:center}
+.app{width:100%;max-width:720px;height:100%;display:flex;flex-direction:column;background:var(--panel)}
+header{padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #ffffff12;background:#12161d}
+.av{width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#2f6bff,#8a4dff);display:grid;place-items:center;font-weight:700}
+header h1{font-size:1.05rem}
+header small{color:var(--mut);display:flex;align-items:center;gap:6px}
+header small i{width:8px;height:8px;border-radius:50%;background:var(--mut);display:inline-block}
+header small.on i{background:var(--ok)}
+#list{flex:1;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:6px;background:radial-gradient(circle at 20% 0,#1b2230,transparent 60%)}
+.m{max-width:78%;padding:10px 14px;border-radius:18px;line-height:1.4;word-wrap:break-word;white-space:pre-wrap;animation:pop .2s}
+@keyframes pop{from{transform:scale(.92);opacity:0}}
+.m.me{align-self:flex-end;background:var(--me);border-bottom-right-radius:5px}
+.m.th{align-self:flex-start;background:var(--them);border-bottom-left-radius:5px}
+.m b{display:block;font-size:.72rem;color:#9fc0ff;margin-bottom:2px}
+.m.me b{display:none}
+.m time{display:block;font-size:.65rem;opacity:.6;text-align:right;margin-top:3px}
+form{display:flex;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #ffffff12;background:#12161d}
+textarea{flex:1;resize:none;background:#1f2530;border:1px solid #ffffff14;color:var(--txt);border-radius:22px;padding:12px 16px;font:inherit;max-height:120px;outline:none}
+textarea:focus{border-color:var(--me)}
+button{background:var(--me);border:0;color:#fff;width:48px;height:48px;border-radius:50%;font-size:1.2rem;cursor:pointer}
+button:disabled{opacity:.4}
+.empty{margin:auto;color:var(--mut);text-align:center;line-height:1.7}
+.ov{position:fixed;inset:0;background:#0e1116ee;display:grid;place-items:center;z-index:5;padding:20px}
+.card{background:var(--panel);border:1px solid #ffffff18;border-radius:22px;padding:30px;max-width:400px;width:100%;text-align:center}
+.card h2{margin-bottom:10px}.card p{color:var(--mut);margin-bottom:18px;line-height:1.5;font-size:.95rem}
+.card input{width:100%;padding:14px 16px;border-radius:14px;border:1px solid #ffffff20;background:#1f2530;color:var(--txt);font:inherit;margin-bottom:14px;outline:none}
+.card .go{width:100%;border-radius:14px;height:48px;font-size:1rem}
+.warn{background:#3a2a10;border:1px solid #8a6112;color:#ffd58a;padding:12px 16px;font-size:.85rem;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="av" id="av">?</div>
+    <div><h1 id="title">Messagerie</h1><small id="st"><i></i><span>connexion…</span></small></div>
+  </header>
+  <div id="warn" class="warn" hidden>Il manque l'adresse de la base de données. Ouvre le fichier index.html et remplis la ligne <b>DB_URL</b>.</div>
+  <div id="list"><div class="empty">Aucun message pour l'instant.<br>Écris le premier 👇</div></div>
+  <form id="f">
+    <textarea id="t" rows="1" placeholder="Écris un message…" autocomplete="off"></textarea>
+    <button id="b" aria-label="Envoyer">➤</button>
+  </form>
+</div>
+
+<div class="ov" id="ov" hidden>
+  <div class="card">
+    <h2>Bienvenue 👋</h2>
+    <p>Choisis le prénom que ton ami verra à côté de tes messages.</p>
+    <input id="n" maxlength="20" placeholder="Ton prénom">
+    <button class="go" id="ok">Entrer dans la discussion</button>
+  </div>
+</div>
+
+<script>
+/* ====== RÉGLAGES ====== */
+const DB_URL="";  // colle ici l'adresse Firebase, ex: "https://mon-projet-default-rtdb.firebaseio.com"
+const ROOM=(new URLSearchParams(location.search).get("room")||"general").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,30)||"general";
+/* ====================== */
+const $=s=>document.querySelector(s);
+const list=$("#list"),t=$("#t"),st=$("#st");
+let me=localStorage.getItem("chat_name")||"";
+const URL_=(DB_URL||"").replace(/\/$/,"")+"/rooms/"+ROOM+"/messages";
+let shown=new Set(),last=0,ok=false;
+
+if(!DB_URL)$("#warn").hidden=false;
+$("#title").textContent="Discussion · "+ROOM;
+function setMe(n){me=n;localStorage.setItem("chat_name",n);$("#av").textContent=n[0].toUpperCase();$("#ov").hidden=true;t.focus()}
+if(me)setMe(me);else $("#ov").hidden=false;
+$("#ok").onclick=()=>{const v=$("#n").value.trim();if(v)setMe(v)};
+$("#n").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("#ok").click()}});
+
+function status(on){st.className=on?"on":"";st.querySelector("span").textContent=on?"en ligne":"hors ligne"}
+function hm(ts){return new Date(ts).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}
+function add(id,m){
+  if(shown.has(id))return;shown.add(id);
+  const e=list.querySelector(".empty");if(e)e.remove();
+  const d=document.createElement("div");d.className="m "+(m.n===me?"me":"th");
+  const b=document.createElement("b");b.textContent=m.n;
+  const p=document.createElement("span");p.textContent=m.t;
+  const tm=document.createElement("time");tm.textContent=hm(m.ts);
+  d.append(b,p,tm);
+  const bottom=list.scrollHeight-list.scrollTop-list.clientHeight<120;
+  list.appendChild(d);
+  if(bottom||m.n===me)list.scrollTop=list.scrollHeight;
+}
+async function poll(){
+  if(!DB_URL)return;
+  try{
+    const r=await fetch(URL_+'.json?orderBy="ts"&limitToLast=200');
+    if(!r.ok)throw 0;
+    const data=await r.json()||{};
+    Object.entries(data).sort((a,b)=>a[1].ts-b[1].ts).forEach(([id,m])=>{
+      if(m&&typeof m.t==="string"&&typeof m.n==="string")add(id,m)});
+    status(true);
+  }catch(e){status(false)}
+}
+$("#f").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const text=t.value.trim();if(!text||!DB_URL||!me)return;
+  t.value="";t.style.height="";
+  try{
+    await fetch(URL_+".json",{method:"POST",body:JSON.stringify({n:me,t:text.slice(0,1000),ts:Date.now()})});
+    poll();
+  }catch(e){status(false)}
+});
+t.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("#f").requestSubmit()}});
+t.addEventListener("input",()=>{t.style.height="auto";t.style.height=Math.min(t.scrollHeight,120)+"px"});
+poll();setInterval(poll,1500);
+</script>
+</body>
+</html>
